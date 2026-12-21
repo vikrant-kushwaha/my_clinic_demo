@@ -40,9 +40,23 @@ Open http://127.0.0.1:8000. The first visit opens one-time clinic setup. Choose 
 - Use fictional data only on free demo infrastructure.
 - Render free services/databases may sleep, expire, or have limited persistence. Do not store real patient data on a free demo database.
 - Before production: use a paid managed PostgreSQL plan with backups, TLS, tested restore, strong secrets, rate limiting, CSRF protection, audit logging, and a privacy/security review.
-- WhatsApp delivery is not wired yet. The setting is saved, but no messages are sent. Add the official Meta WhatsApp Cloud API only after configuring credentials, approved templates where required, and patient consent.
+- WhatsApp: post-visit click-to-chat message is prefilled for manual sending. A separate doctor-only WhatsApp Campaign page lets the doctor upload an image, write a message, preview it, and save campaign drafts. Bulk delivery is intentionally not enabled yet; connect Meta WhatsApp Cloud API, approved templates, credentials and patient opt-in before sending promotional campaigns.
 - The current PDF generator is intended for basic English text. For Hindi/Unicode prescriptions, embed a suitable Unicode font before production.
 - This is an administrative record tool, not a diagnostic or clinical decision-support system.
 
 ## Demo accounts
 Create your own usernames/passwords during initial setup. No hard-coded default credentials.
+
+
+## Clinic branding and prescription PDF
+- Open **Settings** as the doctor and upload a clinic logo and doctor's signature (PNG/JPG, maximum 2 MB each).
+- The logo and doctor's signature are stored in the clinic database and printed on prescription PDFs. Patient signature is not included.
+- The prescription PDF opens inline in a new browser tab from the visit page.
+- Token-only WhatsApp text includes the patient's name, OPD token, visit date, clinic name, doctor name, and the closing line: “Your health, our priority.”
+- WhatsApp currently opens a pre-filled message; the user must press Send. Automatic sending still requires Meta WhatsApp Cloud API setup.
+
+## WhatsApp Campaign drafts
+- Open **WhatsApp Campaign** from the doctor navigation.
+- Upload a PNG/JPG image (up to 5 MB), write the campaign message, preview it, and save a draft.
+- The page shows registered patient count and count with a mobile number. These are informational counts, not proof of marketing consent.
+- No bulk message is sent in this version. Meta WhatsApp Cloud API integration and opt-in controls are required before campaign delivery.

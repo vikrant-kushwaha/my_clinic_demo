@@ -1,25 +1,46 @@
 from datetime import date, datetime
 from pathlib import Path
-from fastapi import FastAPI, Request, Depends, Form, HTTPException
+from fastapi import FastAPI, Request, Depends, Form, File, UploadFile, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from urllib.parse import quote
 import re
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func, or_, inspect, text
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, KeepTogether
+from reportlab.lib.utils import ImageReader
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, KeepTogether, Image as RLImage
 from xml.sax.saxutils import escape
 from io import BytesIO
 
 from .database import Base, engine, get_db
-from .models import Clinic, User, Patient, Visit, Prescription, DailyTokenCounter, PrescriptionTemplate
+from .models import Clinic, User, Patient, Visit, Prescription, DailyTokenCounter, PrescriptionTemplate, WhatsAppCampaign
 from .security import add_session_middleware, hash_password, verify_password, current_user
 
 Base.metadata.create_all(bind=engine)
+
+# Add branding columns to clinics table for databases created by an earlier MVP version.
+def ensure_clinic_branding_columns():
+    inspector = inspect(engine)
+    if not inspector.has_table("clinics"):
+        return
+    existing = {column["name"] for column in inspector.get_columns("clinics")}
+    binary_type = "BYTEA" if engine.dialect.name == "postgresql" else "BLOB"
+    additions = {
+        "logo_data": binary_type,
+        "logo_mime_type": "VARCHAR(100)",
+        "signature_data": binary_type,
+        "signature_mime_type": "VARCHAR(100)",
+    }
+    with engine.begin() as connection:
+        for column_name, column_type in additions.items():
+            if column_name not in existing:
+                connection.execute(text(f"ALTER TABLE clinics ADD COLUMN {column_name} {column_type}"))
+
+ensure_clinic_branding_columns()
 app = FastAPI(title="My Clinic")
 add_session_middleware(app)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -311,16 +332,16 @@ def prescription_pdf(request: Request, visit_id: int, db: Session = Depends(get_
 
     buf = BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=42, leftMargin=42,
-                            topMargin=38, bottomMargin=48, title=f"Prescription {visit.token_number}")
+                            topMargin=34, bottomMargin=42, title=f"Prescription {visit.token_number}")
     styles = getSampleStyleSheet()
     styles.add(ParagraphStyle(name="ClinicTitle", parent=styles["Title"], fontName="Helvetica-Bold",
                               fontSize=19, leading=23, textColor=colors.HexColor("#173B57"), alignment=TA_CENTER, spaceAfter=4))
-    styles.add(ParagraphStyle(name="DoctorLine", parent=styles["Normal"], fontSize=10, leading=14,
+    styles.add(ParagraphStyle(name="DoctorLine", parent=styles["Normal"], fontSize=9.5, leading=13,
                               alignment=TA_CENTER, textColor=colors.HexColor("#425466")))
-    styles.add(ParagraphStyle(name="RxTitle", parent=styles["Heading2"], fontSize=15, leading=18,
+    styles.add(ParagraphStyle(name="RxTitle", parent=styles["Heading2"], fontSize=14, leading=18,
                               textColor=colors.HexColor("#173B57"), spaceBefore=5, spaceAfter=8))
     styles.add(ParagraphStyle(name="SectionHead", parent=styles["Heading3"], fontSize=10, leading=13,
-                              textColor=colors.HexColor("#176B87"), spaceBefore=10, spaceAfter=4))
+                              textColor=colors.HexColor("#176B87"), spaceBefore=9, spaceAfter=4))
     styles.add(ParagraphStyle(name="BodyTextClinic", parent=styles["BodyText"], fontSize=9.5, leading=14,
                               textColor=colors.HexColor("#202B36"), spaceAfter=2))
     styles.add(ParagraphStyle(name="SmallClinic", parent=styles["Normal"], fontSize=8, leading=11,
@@ -330,14 +351,25 @@ def prescription_pdf(request: Request, visit_id: int, db: Session = Depends(get_
         safe = escape(str(value or "-")).replace("\n", "<br/>")
         return Paragraph(safe, styles[style])
 
-    story = [Paragraph(escape(clinic.clinic_name), styles["ClinicTitle"]),
-             Paragraph(f"Dr. {escape(clinic.doctor_name)}", styles["DoctorLine"])]
+    doctor_display = clinic.doctor_name.strip()
+    if not doctor_display.lower().startswith("dr"):
+        doctor_display = f"Dr. {doctor_display}"
+    clinic_details = [Paragraph(escape(clinic.clinic_name), styles["ClinicTitle"]),
+                      Paragraph(escape(doctor_display), styles["DoctorLine"])]
     if clinic.address:
-        story.append(Paragraph(escape(clinic.address), styles["DoctorLine"]))
+        clinic_details.append(Paragraph(escape(clinic.address), styles["DoctorLine"]))
     if clinic.phone:
-        story.append(Paragraph(f"Phone: {escape(clinic.phone)}", styles["DoctorLine"]))
-    story += [Spacer(1, 12), HRFlowable(width="100%", thickness=1.2, color=colors.HexColor("#176B87")),
-              Spacer(1, 8), Paragraph("PRESCRIPTION", styles["RxTitle"])]
+        clinic_details.append(Paragraph(f"Phone: {escape(clinic.phone)}", styles["DoctorLine"]))
+    logo = RLImage(BytesIO(clinic.logo_data), width=48, height=48, kind="proportional") if clinic.logo_data else ""
+    header = Table([[logo, clinic_details, ""]], colWidths=[58, 360, 58], hAlign="CENTER")
+    header.setStyle(TableStyle([("VALIGN", (0,0), (-1,-1), "MIDDLE"),
+                                ("ALIGN", (1,0), (1,0), "CENTER"),
+                                ("LEFTPADDING", (0,0), (-1,-1), 2),
+                                ("RIGHTPADDING", (0,0), (-1,-1), 2),
+                                ("TOPPADDING", (0,0), (-1,-1), 2),
+                                ("BOTTOMPADDING", (0,0), (-1,-1), 2)]))
+    story = [header, Spacer(1, 10), HRFlowable(width="100%", thickness=1.2, color=colors.HexColor("#176B87")),
+             Spacer(1, 8), Paragraph("PRESCRIPTION", styles["RxTitle"])]
 
     patient = visit.patient
     patient_rows = [
@@ -346,7 +378,7 @@ def prescription_pdf(request: Request, visit_id: int, db: Session = Depends(get_
         [para("Visit Date", "SmallClinic"), para(visit.visit_date.strftime("%d-%m-%Y")), para("Token No.", "SmallClinic"), para(visit.token_number)],
     ]
     if patient.address:
-        patient_rows.append([para("Address", "SmallClinic"), Table([[para(patient.address)]], colWidths=[280]), "", ""])
+        patient_rows.append([para("Address", "SmallClinic"), para(patient.address), "", ""])
     info = Table(patient_rows, colWidths=[75, 175, 65, 155], hAlign="LEFT")
     info.setStyle(TableStyle([
         ("BACKGROUND", (0,0), (-1,-1), colors.HexColor("#F3F7FA")),
@@ -355,15 +387,15 @@ def prescription_pdf(request: Request, visit_id: int, db: Session = Depends(get_
         ("VALIGN", (0,0), (-1,-1), "TOP"),
         ("LEFTPADDING", (0,0), (-1,-1), 7), ("RIGHTPADDING", (0,0), (-1,-1), 7),
         ("TOPPADDING", (0,0), (-1,-1), 7), ("BOTTOMPADDING", (0,0), (-1,-1), 7),
-        ("SPAN", (1,3), (3,3)) if len(patient_rows) > 3 else ("LEFTPADDING", (0,0), (-1,-1), 7),
     ]))
-    story += [info, Spacer(1, 12)]
+    if patient.address:
+        info.setStyle(TableStyle([("SPAN", (1,3), (3,3))]))
+    story += [info, Spacer(1, 12), Paragraph("Rx", styles["RxTitle"])]
 
     def add_section(title, content):
-        if content and content.strip():
+        if content and str(content).strip():
             story.append(KeepTogether([Paragraph(escape(title), styles["SectionHead"]), para(content)]))
 
-    story.append(Paragraph("Rx", styles["RxTitle"]))
     if rx:
         add_section("Chief Complaints / Symptoms", rx.symptoms)
         add_section("Diagnosis", rx.diagnosis)
@@ -373,14 +405,18 @@ def prescription_pdf(request: Request, visit_id: int, db: Session = Depends(get_
     else:
         story.append(para("Prescription details have not been entered yet."))
 
-    story += [Spacer(1, 28), HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#CBD5E1")),
-              Spacer(1, 8)]
-    signature = Table([[para("Patient / Attendant Signature", "SmallClinic"),
-                        para("Doctor's Signature", "SmallClinic")], ["", "____________________________"]],
-                      colWidths=[270, 200], rowHeights=[18, 30])
-    signature.setStyle(TableStyle([("VALIGN", (0,0), (-1,-1), "BOTTOM"),
-                                   ("ALIGN", (1,0), (1,-1), "RIGHT")]))
-    story += [signature, Spacer(1, 14),
+    story += [Spacer(1, 22), HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#CBD5E1")), Spacer(1, 8)]
+    signature_items = []
+    if clinic.signature_data:
+        signature_items.append(RLImage(BytesIO(clinic.signature_data), width=125, height=42, kind="proportional"))
+    signature_items.append(Paragraph(escape(doctor_display), styles["DoctorLine"]))
+    signature_items.append(Paragraph("Authorized Signature", styles["SmallClinic"]))
+    sign_table = Table([["", signature_items]], colWidths=[260, 210], hAlign="LEFT")
+    sign_table.setStyle(TableStyle([("VALIGN", (0,0), (-1,-1), "BOTTOM"),
+                                    ("ALIGN", (1,0), (1,0), "RIGHT"),
+                                    ("LEFTPADDING", (0,0), (-1,-1), 2),
+                                    ("RIGHTPADDING", (0,0), (-1,-1), 2)]))
+    story += [sign_table, Spacer(1, 12),
               Paragraph("Please take medicines only as prescribed. Contact the clinic if symptoms worsen.", styles["SmallClinic"])]
     doc.build(story)
     buf.seek(0)
@@ -409,24 +445,87 @@ def visit_whatsapp(request: Request, visit_id: int, db: Session = Depends(get_db
     if len(phone) < 10:
         raise HTTPException(400, "Patient mobile number is missing or invalid. Update the patient profile first.")
     clinic = db.get(Clinic, user.clinic_id)
+    doctor_display = clinic.doctor_name.strip()
+    if not doctor_display.lower().startswith("dr"):
+        doctor_display = f"Dr. {doctor_display}"
+
     if clinic.whatsapp_mode == "prescription":
         rx = visit.prescription
         if not rx or not any([rx.symptoms, rx.medicines_text, rx.diagnosis, rx.advice, rx.follow_up]):
             raise HTTPException(400, "Save the prescription before sharing it on WhatsApp.")
-        lines = [f"Prescription - {clinic.clinic_name}", f"Patient: {patient.name}",
-                 f"Date: {visit.visit_date.strftime('%d-%m-%Y')}", f"Token: {visit.token_number}"]
-        for label, value in [("Symptoms", rx.symptoms), ("Diagnosis", rx.diagnosis),
-                             ("Medicines", rx.medicines_text), ("Advice", rx.advice),
+        lines = [f"🏥 *{clinic.clinic_name}*", "", "*PRESCRIPTION DETAILS*", "",
+                 f"Dear *{patient.name.upper()}*,", "Please find your visit details below:", "",
+                 f"🎟️ *OPD Token:* {visit.token_number}",
+                 f"📅 *Visit Date:* {visit.visit_date.strftime('%d %B %Y')}" ]
+        for label, value in [("Chief Complaints / Symptoms", rx.symptoms), ("Diagnosis", rx.diagnosis),
+                             ("Medicines / Treatment", rx.medicines_text), ("Advice", rx.advice),
                              ("Follow-up", rx.follow_up)]:
-            if value and value.strip(): lines.append(f"\n{label}:\n{value.strip()}")
-        lines.append(f"\nDr. {clinic.doctor_name} | {clinic.phone}")
+            if value and str(value).strip():
+                lines.extend(["", f"*{label}:*", str(value).strip()])
+        lines.extend(["", "Please keep this prescription for your medical records.",
+                      "", "*Care Today, Healthier Tomorrow.*", "", "Warm regards,", f"*{doctor_display}*"])
         message = "\n".join(lines)
     else:
-        message = (f"{clinic.clinic_name}\nHello {patient.name}, your OPD token number is "
-                   f"{visit.token_number} for {visit.visit_date.strftime('%d-%m-%Y')}. "
-                   f"Please wait for your turn. - Dr. {clinic.doctor_name}")
+        message = "\n".join([
+            f"🏥 *{clinic.clinic_name}*", "", f"Dear *{patient.name.upper()}*,", "",
+            f"Thank you for visiting *{clinic.clinic_name}*. We hope your consultation was helpful.", "",
+            "*Your visit details:*",
+            f"👤 *Patient ID:* {patient.patient_code}",
+            f"🎟️ *OPD Token:* {visit.token_number}",
+            f"📅 *Visit Date:* {visit.visit_date.strftime('%d %B %Y')}", "",
+            "Please save this message for your medical records. For future appointments or assistance, contact our clinic.", "",
+            "*Care Today, Healthier Tomorrow.*", "", "Warm regards,", f"*{doctor_display}*"
+        ])
     # Opens WhatsApp with a pre-filled message. The user must press Send in WhatsApp.
     return RedirectResponse(f"https://wa.me/{phone}?text={quote(message)}", status_code=303)
+
+@app.get("/campaigns", response_class=HTMLResponse)
+def campaigns_page(request: Request, db: Session = Depends(get_db)):
+    user = require_user(request, db)
+    if not user: return RedirectResponse("/login", status_code=303)
+    if user.role != "doctor": raise HTTPException(403, "Only the doctor can manage WhatsApp campaigns.")
+    clinic = db.get(Clinic, user.clinic_id)
+    recipients = db.query(Patient).filter(Patient.clinic_id == clinic.id, Patient.mobile != "").count()
+    total_patients = db.query(Patient).filter(Patient.clinic_id == clinic.id).count()
+    drafts = db.query(WhatsAppCampaign).filter_by(clinic_id=clinic.id).order_by(WhatsAppCampaign.created_at.desc()).limit(20).all()
+    return page(request, "campaigns.html", user=user, clinic=clinic, recipients=recipients,
+                total_patients=total_patients, drafts=drafts, error=None, success=request.query_params.get("saved"))
+
+@app.post("/campaigns")
+async def campaign_save(request: Request, title: str = Form("Campaign"), message: str = Form(...),
+                        campaign_image: UploadFile | None = File(None), db: Session = Depends(get_db)):
+    user = require_user(request, db)
+    if not user: return RedirectResponse("/login", status_code=303)
+    if user.role != "doctor": raise HTTPException(403, "Only the doctor can manage WhatsApp campaigns.")
+    message = message.strip()
+    if not message:
+        raise HTTPException(400, "Campaign message cannot be empty.")
+    image_data, image_type = None, None
+    if campaign_image and campaign_image.filename:
+        if campaign_image.content_type not in ("image/png", "image/jpeg"):
+            raise HTTPException(400, "Campaign image must be PNG or JPG.")
+        image_data = await campaign_image.read()
+        if len(image_data) > 5 * 1024 * 1024:
+            raise HTTPException(400, "Campaign image must be 5 MB or smaller.")
+        try:
+            width, height = ImageReader(BytesIO(image_data)).getSize()
+            if width > 5000 or height > 5000: raise ValueError()
+        except Exception:
+            raise HTTPException(400, "Please upload a valid PNG/JPG image (maximum 5000 x 5000 pixels).")
+        image_type = campaign_image.content_type
+    campaign = WhatsAppCampaign(clinic_id=user.clinic_id, created_by=user.id,
+                                title=title.strip() or "Campaign", message=message,
+                                image_data=image_data, image_mime_type=image_type, status="draft")
+    db.add(campaign); db.commit()
+    return RedirectResponse("/campaigns?saved=1", status_code=303)
+
+@app.get("/campaigns/{campaign_id}/image")
+def campaign_image(request: Request, campaign_id: int, db: Session = Depends(get_db)):
+    user = require_user(request, db)
+    if not user: return RedirectResponse("/login", status_code=303)
+    campaign = db.query(WhatsAppCampaign).filter_by(id=campaign_id, clinic_id=user.clinic_id).first()
+    if not campaign or not campaign.image_data: raise HTTPException(404, "Campaign image not found")
+    return StreamingResponse(BytesIO(campaign.image_data), media_type=campaign.image_mime_type or "image/jpeg")
 
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, db: Session = Depends(get_db)):
@@ -436,8 +535,9 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
     return page(request, "settings.html", user=user, clinic=clinic)
 
 @app.post("/settings")
-def settings_save(request: Request, clinic_name: str = Form(...), doctor_name: str = Form(...),
+async def settings_save(request: Request, clinic_name: str = Form(...), doctor_name: str = Form(...),
                   address: str = Form(""), phone: str = Form(""), whatsapp_mode: str = Form("token"),
+                  logo: UploadFile | None = File(None), doctor_signature: UploadFile | None = File(None),
                   db: Session = Depends(get_db)):
     user = require_user(request, db)
     if not user: return RedirectResponse("/login", status_code=303)
@@ -445,6 +545,32 @@ def settings_save(request: Request, clinic_name: str = Form(...), doctor_name: s
     clinic = db.get(Clinic, user.clinic_id)
     clinic.clinic_name = clinic_name.strip(); clinic.doctor_name = doctor_name.strip()
     clinic.address = address.strip(); clinic.phone = phone.strip()
-    clinic.whatsapp_mode = whatsapp_mode
+    clinic.whatsapp_mode = whatsapp_mode if whatsapp_mode in ("token", "prescription") else "token"
+
+    async def read_branding_upload(upload: UploadFile | None, field_label: str):
+        if not upload or not upload.filename:
+            return None
+        if upload.content_type not in ("image/png", "image/jpeg"):
+            raise HTTPException(400, f"{field_label} must be a PNG or JPG image.")
+        data = await upload.read()
+        if not data:
+            return None
+        if len(data) > 2 * 1024 * 1024:
+            raise HTTPException(400, f"{field_label} must be 2 MB or smaller.")
+        try:
+            width, height = ImageReader(BytesIO(data)).getSize()
+            if width > 5000 or height > 5000:
+                raise ValueError("Image dimensions are too large")
+        except Exception:
+            raise HTTPException(400, f"{field_label} must be a valid PNG or JPG image (maximum 5000 x 5000 pixels).")
+        return data, upload.content_type
+
+    logo_upload = await read_branding_upload(logo, "Clinic logo")
+    signature_upload = await read_branding_upload(doctor_signature, "Doctor signature")
+    if logo_upload:
+        clinic.logo_data, clinic.logo_mime_type = logo_upload
+    if signature_upload:
+        clinic.signature_data, clinic.signature_mime_type = signature_upload
     db.commit()
     return RedirectResponse("/settings", status_code=303)
+

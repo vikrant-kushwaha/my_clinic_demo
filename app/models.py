@@ -1,5 +1,5 @@
 from datetime import datetime, date
-from sqlalchemy import String, Integer, Date, DateTime, Text, Boolean, ForeignKey, UniqueConstraint
+from sqlalchemy import String, Integer, Date, DateTime, Text, Boolean, ForeignKey, UniqueConstraint, LargeBinary
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -12,6 +12,10 @@ class Clinic(Base):
     phone: Mapped[str] = mapped_column(String(30), default="")
     mode: Mapped[str] = mapped_column(String(40), default="doctor")
     whatsapp_mode: Mapped[str] = mapped_column(String(30), default="token")
+    logo_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    logo_mime_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    signature_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    signature_mime_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 class User(Base):
@@ -78,3 +82,16 @@ class PrescriptionTemplate(Base):
     clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"), index=True)
     name: Mapped[str] = mapped_column(String(100))
     footer: Mapped[str] = mapped_column(Text, default="")
+
+
+class WhatsAppCampaign(Base):
+    __tablename__ = "whatsapp_campaigns"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"), index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    title: Mapped[str] = mapped_column(String(160), default="Campaign")
+    message: Mapped[str] = mapped_column(Text)
+    image_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    image_mime_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    status: Mapped[str] = mapped_column(String(30), default="draft")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

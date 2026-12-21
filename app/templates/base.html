@@ -7,6 +7,6 @@ body{background:#f5f7fb;color:#172033}.navbar{background:#123b5d}.navbar-brand,.
 textarea.form-control{min-height:110px}.page{max-width:1100px;margin:auto;padding:24px 14px}
 </style></head><body>
 {% if user %}<nav class="navbar navbar-expand-lg"><div class="container"><a class="navbar-brand fw-bold" href="/dashboard">My Clinic</a>
-<div class="d-flex align-items-center gap-3"><span class="text-white small">{{ user.role|title }}</span><a class="nav-link" href="/patients">Patients</a><a class="nav-link" href="/templates">Templates</a><a class="nav-link" href="/settings">Settings</a>
+<div class="d-flex align-items-center gap-3"><span class="text-white small">{{ user.role|title }}</span><a class="nav-link" href="/patients">Patients</a><a class="nav-link" href="/templates">Templates</a>{% if user.role == 'doctor' %}<a class="nav-link" href="/campaigns">WhatsApp Campaign</a>{% endif %}<a class="nav-link" href="/settings">Settings</a>
 <form method="post" action="/logout"><button class="btn btn-sm btn-outline-light">Logout</button></form></div></div></nav>{% endif %}
 <main class="page">{% block content %}{% endblock %}</main></body></html>
