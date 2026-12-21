@@ -1,0 +1,3 @@
+{% extends "base.html" %}{% block content %}<div class="card p-4"><h3 class="fw-bold">Prescription templates</h3><p class="muted">Choose a template while creating a visit. Add your own named template and footer note.</p>
+{% for t in rows %}<div class="border-bottom py-2"><strong>{{t.name}}</strong><div class="small muted">{{t.footer}}</div></div>{% endfor %}
+<h5 class="mt-4">Add template</h5><form method="post" class="row g-2"><div class="col-md-4"><input class="form-control" name="name" placeholder="Template name" required></div><div class="col-md-6"><input class="form-control" name="footer" placeholder="Footer / clinic instructions"></div><div class="col-md-2"><button class="btn btn-primary w-100">Add</button></div></form></div>{% endblock %}

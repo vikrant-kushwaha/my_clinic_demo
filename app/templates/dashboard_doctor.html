@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4"><div><h2 class="fw-bold mb-1">Good day, Doctor</h2><div class="muted">{{ clinic.clinic_name }} · {{ today }}</div></div><a class="btn btn-primary" href="/patients/new">+ New Patient</a></div>
+<div class="card p-4 mb-4"><div class="muted">Today's total visits</div><div class="metric">{{ total }}</div><div class="muted small">Total visits recorded today</div></div>
+<div class="row g-3 mb-4"><div class="col-md-6"><a class="card p-4 text-decoration-none text-dark h-100" href="/patients/new"><h5>＋ Register Patient</h5><span class="muted">Create a patient profile and first visit</span></a></div><div class="col-md-6"><a class="card p-4 text-decoration-none text-dark h-100" href="/patients"><h5>⌕ Search Patient</h5><span class="muted">Find patient and view previous visits</span></a></div></div>
+<div class="card p-4"><h5 class="fw-bold">Recent visits</h5>{% for v in visits %}<div class="d-flex justify-content-between border-bottom py-2"><div><a href="/visits/{{v.id}}" class="text-decoration-none fw-semibold">{{v.patient.name}}</a><div class="small muted">{{v.patient.patient_code}}</div></div><span class="small">{{v.token_number}}</span></div>{% else %}<p class="muted mb-0">No visits recorded today.</p>{% endfor %}</div>
+{% endblock %}

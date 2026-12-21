@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block content %}
+<div class="row justify-content-center"><div class="col-lg-8"><div class="card p-4 p-md-5">
+<h2 class="fw-bold">Set up My Clinic</h2><p class="muted">One-time setup. Your clinic mode is saved and will not be asked again at login.</p>
+{% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+<form method="post" class="row g-3">
+<div class="col-md-6"><label class="form-label">Clinic name *</label><input class="form-control" name="clinic_name" required></div>
+<div class="col-md-6"><label class="form-label">Doctor name *</label><input class="form-control" name="doctor_name" required></div>
+<div class="col-12"><label class="form-label">Clinic address</label><input class="form-control" name="address"></div>
+<div class="col-md-6"><label class="form-label">Clinic phone</label><input class="form-control" name="phone"></div>
+<div class="col-md-6"><label class="form-label">Clinic mode *</label><select class="form-select" name="mode" id="mode" onchange="toggleReception()" required><option value="doctor">Doctor Only</option><option value="doctor_reception">Doctor + Receptionist</option></select></div>
+<div class="col-md-6"><label class="form-label">Doctor username *</label><input class="form-control" name="username" required></div>
+<div class="col-md-6"><label class="form-label">Doctor password (min 8) *</label><input class="form-control" type="password" name="password" minlength="8" required></div>
+<div id="receptionFields" class="row g-3 d-none"><div class="col-md-6"><label class="form-label">Receptionist username *</label><input class="form-control" name="receptionist_username"></div><div class="col-md-6"><label class="form-label">Receptionist password (min 8) *</label><input class="form-control" type="password" name="receptionist_password" minlength="8"></div></div>
+<div class="col-12"><button class="btn btn-primary btn-lg w-100">Save setup and open dashboard</button></div></form></div></div></div>
+<script>function toggleReception(){document.getElementById('receptionFields').classList.toggle('d-none',document.getElementById('mode').value!=='doctor_reception')}</script>
+{% endblock %}

@@ -1,0 +1,80 @@
+from datetime import datetime, date
+from sqlalchemy import String, Integer, Date, DateTime, Text, Boolean, ForeignKey, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from .database import Base
+
+class Clinic(Base):
+    __tablename__ = "clinics"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    clinic_name: Mapped[str] = mapped_column(String(160))
+    doctor_name: Mapped[str] = mapped_column(String(160))
+    address: Mapped[str] = mapped_column(Text, default="")
+    phone: Mapped[str] = mapped_column(String(30), default="")
+    mode: Mapped[str] = mapped_column(String(40), default="doctor")
+    whatsapp_mode: Mapped[str] = mapped_column(String(30), default="token")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"), index=True)
+    username: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(300))
+    role: Mapped[str] = mapped_column(String(30), default="doctor")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+class Patient(Base):
+    __tablename__ = "patients"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"), index=True)
+    patient_code: Mapped[str] = mapped_column(String(40), index=True)
+    name: Mapped[str] = mapped_column(String(160), index=True)
+    dob: Mapped[date | None] = mapped_column(Date, nullable=True)
+    age_at_registration: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    gender: Mapped[str] = mapped_column(String(30), default="")
+    mobile: Mapped[str] = mapped_column(String(30), default="", index=True)
+    address: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    visits = relationship("Visit", back_populates="patient", cascade="all, delete-orphan")
+
+class DailyTokenCounter(Base):
+    __tablename__ = "daily_token_counters"
+    __table_args__ = (UniqueConstraint("clinic_id", "token_date", name="uq_clinic_token_date"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"))
+    token_date: Mapped[date] = mapped_column(Date)
+    last_number: Mapped[int] = mapped_column(Integer, default=0)
+
+class Visit(Base):
+    __tablename__ = "visits"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"), index=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
+    visit_date: Mapped[date] = mapped_column(Date, default=date.today, index=True)
+    token_number: Mapped[str] = mapped_column(String(30), index=True)
+    serial_number: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(30), default="waiting")
+    arrival_time: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    patient = relationship("Patient", back_populates="visits")
+    prescription = relationship("Prescription", back_populates="visit", uselist=False, cascade="all, delete-orphan")
+
+class Prescription(Base):
+    __tablename__ = "visit_prescriptions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    visit_id: Mapped[int] = mapped_column(ForeignKey("visits.id"), unique=True)
+    symptoms: Mapped[str] = mapped_column(Text, default="")
+    medicines_text: Mapped[str] = mapped_column(Text, default="")
+    diagnosis: Mapped[str] = mapped_column(Text, default="")
+    advice: Mapped[str] = mapped_column(Text, default="")
+    follow_up: Mapped[str] = mapped_column(String(120), default="")
+    template_name: Mapped[str] = mapped_column(String(100), default="Standard")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    visit = relationship("Visit", back_populates="prescription")
+
+class PrescriptionTemplate(Base):
+    __tablename__ = "prescription_templates"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    footer: Mapped[str] = mapped_column(Text, default="")
