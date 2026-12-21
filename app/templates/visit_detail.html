@@ -1,9 +1,12 @@
-{% extends "base.html" %}{% block content %}<div class="d-flex justify-content-between mb-3"><div><h3 class="fw-bold">Visit prescription</h3><div class="muted">{{clinic.clinic_name}}</div></div><a class="btn btn-primary align-self-start" href="/prescription/{{visit.id}}.pdf">Download PDF</a></div>
+{% extends "base.html" %}{% block content %}<div class="d-flex justify-content-between mb-3"><div><h3 class="fw-bold">Visit prescription</h3><div class="muted">{{clinic.clinic_name}}</div></div><div class="d-flex gap-2 flex-wrap align-self-start">
+<a class="btn btn-outline-primary" href="/prescription/{{visit.id}}.pdf" target="_blank" rel="noopener">Open / Download PDF</a>
+{% if visit.patient.mobile %}<a class="btn btn-success" href="/visits/{{visit.id}}/whatsapp" target="_blank" rel="noopener">{% if clinic.whatsapp_mode == 'prescription' %}Share prescription on WhatsApp{% else %}Send token on WhatsApp{% endif %}</a>{% else %}<span class="small text-danger">Patient mobile number missing</span>{% endif %}
+</div></div>
 <div class="card p-4"><div class="text-center"><h3>{{clinic.clinic_name}}</h3><div>Dr. {{clinic.doctor_name}}</div><div class="small muted">{{clinic.address}}</div></div><hr>
 <div class="row"><div class="col"><b>Patient:</b> {{visit.patient.name}}</div><div class="col"><b>Age:</b> {{visit.patient.age_at_registration or '-'}}</div></div>
 <div class="row mt-2"><div class="col"><b>Date:</b> {{visit.visit_date}}</div><div class="col"><b>Token:</b> {{visit.token_number}}</div></div><hr>
 <h6>Symptoms / Complaints</h6><p style="white-space:pre-wrap">{{visit.prescription.symptoms}}</p><h6>Medicines</h6><p style="white-space:pre-wrap">{{visit.prescription.medicines_text}}</p>
-<h6>Diagnosis</h6><p style="white-space:pre-wrap">{{visit.prescription.diagnosis}}</p><h6>Advice</h6><p style="white-space:pre-wrap">{{visit.prescription.advice}}</p><h6>Follow-up</h6><p>{{visit.prescription.follow_up}}</p><hr><div class="small muted">Template: {{visit.prescription.template_name}}</div></div>
+<h6>Diagnosis</h6><p style="white-space:pre-wrap">{{visit.prescription.diagnosis}}</p><h6>Advice</h6><p style="white-space:pre-wrap">{{visit.prescription.advice}}</p><h6>Follow-up</h6><p>{{visit.prescription.follow_up}}</p><hr><div class="small muted">Template: {{visit.prescription.template_name}}</div><div class="small text-success mt-2">WhatsApp mode: {{ "Full prescription" if clinic.whatsapp_mode == "prescription" else "Token only" }}. WhatsApp opens with a prepared message; press Send there to deliver it.</div></div>
 {% if user.role == 'doctor' %}
 <div class="card p-4 mt-3"><h5 class="fw-bold">Doctor consultation / Edit prescription</h5>
 <form method="post" action="/visits/{{visit.id}}/prescription" class="row g-3">

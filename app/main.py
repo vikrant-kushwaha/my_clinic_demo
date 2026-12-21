@@ -2,11 +2,17 @@ from datetime import date, datetime
 from pathlib import Path
 from fastapi import FastAPI, Request, Depends, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
+from urllib.parse import quote
+import re
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import select, func, or_
 from reportlab.lib.pagesizes import A4
-from reportlab.pdfgen import canvas
+from reportlab.lib import colors
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.enums import TA_CENTER, TA_RIGHT
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, KeepTogether
+from xml.sax.saxutils import escape
 from io import BytesIO
 
 from .database import Base, engine, get_db
@@ -301,34 +307,126 @@ def prescription_pdf(request: Request, visit_id: int, db: Session = Depends(get_
         id=visit_id, clinic_id=user.clinic_id).first()
     if not visit: raise HTTPException(404)
     clinic = db.get(Clinic, user.clinic_id)
-    buf = BytesIO()
-    p = canvas.Canvas(buf, pagesize=A4)
-    width, height = A4
-    y = height - 55
-    p.setFont("Helvetica-Bold", 18); p.drawCentredString(width/2, y, clinic.clinic_name[:70]); y -= 25
-    p.setFont("Helvetica", 10); p.drawCentredString(width/2, y, f"Dr. {clinic.doctor_name}"[:100]); y -= 16
-    p.drawCentredString(width/2, y, clinic.address[:110]); y -= 35
-    p.setFont("Helvetica-Bold", 11); p.drawString(45, y, f"Patient: {visit.patient.name}"); p.drawString(330, y, f"Age: {visit.patient.age_at_registration or '-'}"); y -= 18
-    p.setFont("Helvetica", 10); p.drawString(45, y, f"Date: {visit.visit_date}"); p.drawString(330, y, f"Token: {visit.token_number}"); y -= 30
     rx = visit.prescription
-    def section(title, content):
-        nonlocal y
-        p.setFont("Helvetica-Bold", 11); p.drawString(45, y, title); y -= 16
-        p.setFont("Helvetica", 10)
-        for line in (content or "-").splitlines():
-            if y < 65: p.showPage(); y = height - 55
-            p.drawString(50, y, line[:105]); y -= 14
-        y -= 12
+
+    buf = BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=42, leftMargin=42,
+                            topMargin=38, bottomMargin=48, title=f"Prescription {visit.token_number}")
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(name="ClinicTitle", parent=styles["Title"], fontName="Helvetica-Bold",
+                              fontSize=19, leading=23, textColor=colors.HexColor("#173B57"), alignment=TA_CENTER, spaceAfter=4))
+    styles.add(ParagraphStyle(name="DoctorLine", parent=styles["Normal"], fontSize=10, leading=14,
+                              alignment=TA_CENTER, textColor=colors.HexColor("#425466")))
+    styles.add(ParagraphStyle(name="RxTitle", parent=styles["Heading2"], fontSize=15, leading=18,
+                              textColor=colors.HexColor("#173B57"), spaceBefore=5, spaceAfter=8))
+    styles.add(ParagraphStyle(name="SectionHead", parent=styles["Heading3"], fontSize=10, leading=13,
+                              textColor=colors.HexColor("#176B87"), spaceBefore=10, spaceAfter=4))
+    styles.add(ParagraphStyle(name="BodyTextClinic", parent=styles["BodyText"], fontSize=9.5, leading=14,
+                              textColor=colors.HexColor("#202B36"), spaceAfter=2))
+    styles.add(ParagraphStyle(name="SmallClinic", parent=styles["Normal"], fontSize=8, leading=11,
+                              textColor=colors.HexColor("#64748B")))
+
+    def para(value, style="BodyTextClinic"):
+        safe = escape(str(value or "-")).replace("\n", "<br/>")
+        return Paragraph(safe, styles[style])
+
+    story = [Paragraph(escape(clinic.clinic_name), styles["ClinicTitle"]),
+             Paragraph(f"Dr. {escape(clinic.doctor_name)}", styles["DoctorLine"])]
+    if clinic.address:
+        story.append(Paragraph(escape(clinic.address), styles["DoctorLine"]))
+    if clinic.phone:
+        story.append(Paragraph(f"Phone: {escape(clinic.phone)}", styles["DoctorLine"]))
+    story += [Spacer(1, 12), HRFlowable(width="100%", thickness=1.2, color=colors.HexColor("#176B87")),
+              Spacer(1, 8), Paragraph("PRESCRIPTION", styles["RxTitle"])]
+
+    patient = visit.patient
+    patient_rows = [
+        [para("Patient Name", "SmallClinic"), para(patient.name), para("Patient ID", "SmallClinic"), para(patient.patient_code)],
+        [para("Age / Gender", "SmallClinic"), para(f"{patient.age_at_registration or '-'} / {patient.gender or '-'}"), para("Mobile", "SmallClinic"), para(patient.mobile or "-")],
+        [para("Visit Date", "SmallClinic"), para(visit.visit_date.strftime("%d-%m-%Y")), para("Token No.", "SmallClinic"), para(visit.token_number)],
+    ]
+    if patient.address:
+        patient_rows.append([para("Address", "SmallClinic"), Table([[para(patient.address)]], colWidths=[280]), "", ""])
+    info = Table(patient_rows, colWidths=[75, 175, 65, 155], hAlign="LEFT")
+    info.setStyle(TableStyle([
+        ("BACKGROUND", (0,0), (-1,-1), colors.HexColor("#F3F7FA")),
+        ("BOX", (0,0), (-1,-1), 0.5, colors.HexColor("#D7E1E8")),
+        ("INNERGRID", (0,0), (-1,-1), 0.35, colors.HexColor("#D7E1E8")),
+        ("VALIGN", (0,0), (-1,-1), "TOP"),
+        ("LEFTPADDING", (0,0), (-1,-1), 7), ("RIGHTPADDING", (0,0), (-1,-1), 7),
+        ("TOPPADDING", (0,0), (-1,-1), 7), ("BOTTOMPADDING", (0,0), (-1,-1), 7),
+        ("SPAN", (1,3), (3,3)) if len(patient_rows) > 3 else ("LEFTPADDING", (0,0), (-1,-1), 7),
+    ]))
+    story += [info, Spacer(1, 12)]
+
+    def add_section(title, content):
+        if content and content.strip():
+            story.append(KeepTogether([Paragraph(escape(title), styles["SectionHead"]), para(content)]))
+
+    story.append(Paragraph("Rx", styles["RxTitle"]))
     if rx:
-        section("Symptoms / Complaints", rx.symptoms)
-        section("Medicines", rx.medicines_text)
-        section("Diagnosis", rx.diagnosis)
-        section("Advice", rx.advice)
-        section("Follow-up", rx.follow_up)
-    p.setFont("Helvetica-Oblique", 9); p.drawString(45, 35, "This document records the doctor's entered prescription.")
-    p.save(); buf.seek(0)
+        add_section("Chief Complaints / Symptoms", rx.symptoms)
+        add_section("Diagnosis", rx.diagnosis)
+        add_section("Medicines / Treatment", rx.medicines_text)
+        add_section("Advice", rx.advice)
+        add_section("Follow-up", rx.follow_up)
+    else:
+        story.append(para("Prescription details have not been entered yet."))
+
+    story += [Spacer(1, 28), HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#CBD5E1")),
+              Spacer(1, 8)]
+    signature = Table([[para("Patient / Attendant Signature", "SmallClinic"),
+                        para("Doctor's Signature", "SmallClinic")], ["", "____________________________"]],
+                      colWidths=[270, 200], rowHeights=[18, 30])
+    signature.setStyle(TableStyle([("VALIGN", (0,0), (-1,-1), "BOTTOM"),
+                                   ("ALIGN", (1,0), (1,-1), "RIGHT")]))
+    story += [signature, Spacer(1, 14),
+              Paragraph("Please take medicines only as prescribed. Contact the clinic if symptoms worsen.", styles["SmallClinic"])]
+    doc.build(story)
+    buf.seek(0)
     return StreamingResponse(buf, media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="prescription-{visit.token_number}.pdf"'})
+
+
+def whatsapp_number(raw_number: str) -> str:
+    digits = re.sub(r"\D", "", raw_number or "")
+    if digits.startswith("0"):
+        digits = digits[1:]
+    if len(digits) == 10:
+        digits = "91" + digits
+    return digits
+
+
+@app.get("/visits/{visit_id}/whatsapp")
+def visit_whatsapp(request: Request, visit_id: int, db: Session = Depends(get_db)):
+    user = require_user(request, db)
+    if not user: return RedirectResponse("/login", status_code=303)
+    visit = db.query(Visit).options(joinedload(Visit.patient), joinedload(Visit.prescription)).filter_by(
+        id=visit_id, clinic_id=user.clinic_id).first()
+    if not visit: raise HTTPException(404, "Visit not found")
+    patient = visit.patient
+    phone = whatsapp_number(patient.mobile)
+    if len(phone) < 10:
+        raise HTTPException(400, "Patient mobile number is missing or invalid. Update the patient profile first.")
+    clinic = db.get(Clinic, user.clinic_id)
+    if clinic.whatsapp_mode == "prescription":
+        rx = visit.prescription
+        if not rx or not any([rx.symptoms, rx.medicines_text, rx.diagnosis, rx.advice, rx.follow_up]):
+            raise HTTPException(400, "Save the prescription before sharing it on WhatsApp.")
+        lines = [f"Prescription - {clinic.clinic_name}", f"Patient: {patient.name}",
+                 f"Date: {visit.visit_date.strftime('%d-%m-%Y')}", f"Token: {visit.token_number}"]
+        for label, value in [("Symptoms", rx.symptoms), ("Diagnosis", rx.diagnosis),
+                             ("Medicines", rx.medicines_text), ("Advice", rx.advice),
+                             ("Follow-up", rx.follow_up)]:
+            if value and value.strip(): lines.append(f"\n{label}:\n{value.strip()}")
+        lines.append(f"\nDr. {clinic.doctor_name} | {clinic.phone}")
+        message = "\n".join(lines)
+    else:
+        message = (f"{clinic.clinic_name}\nHello {patient.name}, your OPD token number is "
+                   f"{visit.token_number} for {visit.visit_date.strftime('%d-%m-%Y')}. "
+                   f"Please wait for your turn. - Dr. {clinic.doctor_name}")
+    # Opens WhatsApp with a pre-filled message. The user must press Send in WhatsApp.
+    return RedirectResponse(f"https://wa.me/{phone}?text={quote(message)}", status_code=303)
 
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, db: Session = Depends(get_db)):
