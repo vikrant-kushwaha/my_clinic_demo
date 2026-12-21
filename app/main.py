@@ -222,6 +222,34 @@ def arrival_new(request: Request, patient_id: int, db: Session = Depends(get_db)
     db.commit()
     return RedirectResponse(f"/visits/{visit.id}", status_code=303)
 
+@app.post("/visits/{visit_id}/prescription/autosave")
+def prescription_autosave(request: Request, visit_id: int,
+                          symptoms: str = Form(""), medicines_text: str = Form(""),
+                          diagnosis: str = Form(""), advice: str = Form(""),
+                          follow_up: str = Form(""), template_name: str = Form("Standard"),
+                          db: Session = Depends(get_db)):
+    user = require_user(request, db)
+    if not user:
+        raise HTTPException(401, "Please log in again.")
+    if user.role != "doctor":
+        raise HTTPException(403, "Only the doctor can edit prescriptions.")
+    visit = db.query(Visit).filter_by(id=visit_id, clinic_id=user.clinic_id).first()
+    if not visit:
+        raise HTTPException(404, "Visit not found")
+    rx = db.query(Prescription).filter_by(visit_id=visit.id).first()
+    if not rx:
+        rx = Prescription(visit_id=visit.id)
+        db.add(rx)
+    rx.symptoms = symptoms
+    rx.medicines_text = medicines_text
+    rx.diagnosis = diagnosis
+    rx.advice = advice
+    rx.follow_up = follow_up
+    rx.template_name = template_name or "Standard"
+    db.commit()
+    return {"saved": True, "message": "Prescription auto-saved"}
+
+
 @app.post("/visits/{visit_id}/prescription")
 def prescription_update(request: Request, visit_id: int,
                         symptoms: str = Form(""), medicines_text: str = Form(""),
@@ -449,10 +477,11 @@ def visit_whatsapp(request: Request, visit_id: int, db: Session = Depends(get_db
     if not doctor_display.lower().startswith("dr"):
         doctor_display = f"Dr. {doctor_display}"
 
-    if clinic.whatsapp_mode == "prescription":
-        rx = visit.prescription
-        if not rx or not any([rx.symptoms, rx.medicines_text, rx.diagnosis, rx.advice, rx.follow_up]):
-            raise HTTPException(400, "Save the prescription before sharing it on WhatsApp.")
+    whatsapp_mode = (clinic.whatsapp_mode or "token").strip().lower().replace(" ", "_")
+    if whatsapp_mode in ("prescription", "full_prescription", "fullprescription"):
+        rx = db.query(Prescription).filter_by(visit_id=visit.id).first()
+        if not rx:
+            raise HTTPException(400, "Prescription details are not saved yet. Enter the details first.")
         lines = [f"🏥 *{clinic.clinic_name}*", "", "*PRESCRIPTION DETAILS*", "",
                  f"Dear *{patient.name.upper()}*,", "Please find your visit details below:", "",
                  f"🎟️ *OPD Token:* {visit.token_number}",
@@ -545,7 +574,8 @@ async def settings_save(request: Request, clinic_name: str = Form(...), doctor_n
     clinic = db.get(Clinic, user.clinic_id)
     clinic.clinic_name = clinic_name.strip(); clinic.doctor_name = doctor_name.strip()
     clinic.address = address.strip(); clinic.phone = phone.strip()
-    clinic.whatsapp_mode = whatsapp_mode if whatsapp_mode in ("token", "prescription") else "token"
+    selected_mode = (whatsapp_mode or "token").strip().lower().replace(" ", "_")
+    clinic.whatsapp_mode = "prescription" if selected_mode in ("prescription", "full_prescription", "fullprescription") else "token"
 
     async def read_branding_upload(upload: UploadFile | None, field_label: str):
         if not upload or not upload.filename:

@@ -1,22 +1,77 @@
-{% extends "base.html" %}{% block content %}<div class="d-flex justify-content-between mb-3"><div><h3 class="fw-bold">Visit prescription</h3><div class="muted">{{clinic.clinic_name}}</div></div><div class="d-flex gap-2 flex-wrap align-self-start">
-<a class="btn btn-outline-primary" href="/prescription/{{visit.id}}.pdf" target="_blank" rel="noopener">Open / Download PDF</a>
-{% if visit.patient.mobile %}<a class="btn btn-success" href="/visits/{{visit.id}}/whatsapp" target="_blank" rel="noopener">{% if clinic.whatsapp_mode == 'prescription' %}Share prescription on WhatsApp{% else %}Send token on WhatsApp{% endif %}</a>{% else %}<span class="small text-danger">Patient mobile number missing</span>{% endif %}
-</div></div>
-<div class="card p-4"><div class="text-center"><h3>{{clinic.clinic_name}}</h3><div>Dr. {{clinic.doctor_name}}</div><div class="small muted">{{clinic.address}}</div></div><hr>
-<div class="row"><div class="col"><b>Patient:</b> {{visit.patient.name}}</div><div class="col"><b>Age:</b> {{visit.patient.age_at_registration or '-'}}</div></div>
-<div class="row mt-2"><div class="col"><b>Date:</b> {{visit.visit_date}}</div><div class="col"><b>Token:</b> {{visit.token_number}}</div></div><hr>
-<h6>Symptoms / Complaints</h6><p style="white-space:pre-wrap">{{visit.prescription.symptoms}}</p><h6>Medicines</h6><p style="white-space:pre-wrap">{{visit.prescription.medicines_text}}</p>
-<h6>Diagnosis</h6><p style="white-space:pre-wrap">{{visit.prescription.diagnosis}}</p><h6>Advice</h6><p style="white-space:pre-wrap">{{visit.prescription.advice}}</p><h6>Follow-up</h6><p>{{visit.prescription.follow_up}}</p><hr><div class="small muted">Template: {{visit.prescription.template_name}}</div><div class="small text-success mt-2">WhatsApp mode: {{ "Full prescription" if clinic.whatsapp_mode == "prescription" else "Token only" }}. WhatsApp opens with a prepared message; press Send there to deliver it.</div></div>
+{% extends "base.html" %}{% block content %}
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-3">
+  <div><h3 class="fw-bold mb-1">Visit prescription</h3><div class="muted">{{clinic.clinic_name}} · {{visit.token_number}}</div></div>
+  <div class="d-flex gap-2 flex-wrap">
+    {% if user.role == 'doctor' %}
+      {% if visit.patient.mobile %}<button type="button" id="shareWhatsapp" class="btn btn-success">Share on WhatsApp</button>{% else %}<span class="small text-danger">Patient mobile number missing</span>{% endif %}
+      <button type="button" id="downloadPdf" class="btn btn-outline-primary">Download PDF</button>
+    {% else %}<a class="btn btn-outline-primary" href="/prescription/{{visit.id}}.pdf" target="_blank" rel="noopener">Download PDF</a>{% endif %}
+    <a class="btn btn-light" href="/dashboard">Home</a>
+  </div>
+</div>
+<div class="card p-4">
+  <div class="text-center"><h3>{{clinic.clinic_name}}</h3><div>Dr. {{clinic.doctor_name}}</div><div class="small muted">{{clinic.address}}</div></div><hr>
+  <div class="row"><div class="col"><b>Patient:</b> {{visit.patient.name}}</div><div class="col"><b>Age:</b> {{visit.patient.age_at_registration or '-'}}</div></div>
+  <div class="row mt-2"><div class="col"><b>Date:</b> {{visit.visit_date}}</div><div class="col"><b>Token:</b> {{visit.token_number}}</div></div><hr>
+  <h6>Symptoms / Complaints</h6><p style="white-space:pre-wrap">{{visit.prescription.symptoms if visit.prescription else ''}}</p>
+  <h6>Medicines</h6><p style="white-space:pre-wrap">{{visit.prescription.medicines_text if visit.prescription else ''}}</p>
+  <h6>Diagnosis</h6><p style="white-space:pre-wrap">{{visit.prescription.diagnosis if visit.prescription else ''}}</p>
+  <h6>Advice</h6><p style="white-space:pre-wrap">{{visit.prescription.advice if visit.prescription else ''}}</p>
+  <h6>Follow-up</h6><p>{{visit.prescription.follow_up if visit.prescription else ''}}</p>
+  <div class="small muted">Template: {{visit.prescription.template_name if visit.prescription else 'Standard'}}</div>
+  <div class="small text-success mt-2">WhatsApp setting: {{ "Full prescription" if clinic.whatsapp_mode in ['prescription','full_prescription','full prescription'] else "Token only" }}.</div>
+</div>
 {% if user.role == 'doctor' %}
-<div class="card p-4 mt-3"><h5 class="fw-bold">Doctor consultation / Edit prescription</h5>
-<form method="post" action="/visits/{{visit.id}}/prescription" class="row g-3">
-<div class="col-12"><label class="form-label">Template</label><input class="form-control" name="template_name" value="{{visit.prescription.template_name if visit.prescription else 'Standard'}}"></div>
-<div class="col-12"><label class="form-label">Symptoms</label><textarea class="form-control" name="symptoms">{{visit.prescription.symptoms if visit.prescription else ''}}</textarea></div>
-<div class="col-12"><label class="form-label">Medicines</label><textarea class="form-control" name="medicines_text">{{visit.prescription.medicines_text if visit.prescription else ''}}</textarea></div>
-<div class="col-12"><label class="form-label">Diagnosis</label><textarea class="form-control" name="diagnosis">{{visit.prescription.diagnosis if visit.prescription else ''}}</textarea></div>
-<div class="col-12"><label class="form-label">Advice</label><textarea class="form-control" name="advice">{{visit.prescription.advice if visit.prescription else ''}}</textarea></div>
-<div class="col-md-6"><label class="form-label">Follow-up</label><input class="form-control" name="follow_up" value="{{visit.prescription.follow_up if visit.prescription else ''}}"></div>
-<div class="col-12"><button class="btn btn-primary">Save prescription and complete visit</button></div></form></div>
-{% elif user.role == 'receptionist' %}
-<div class="card p-3 mt-3"><form method="post" action="/visits/{{visit.id}}/status" class="d-flex gap-2 align-items-center"><label>Status</label><select class="form-select" name="status" style="max-width:220px"><option value="waiting" {% if visit.status=='waiting' %}selected{% endif %}>Waiting</option><option value="in_consultation" {% if visit.status=='in_consultation' %}selected{% endif %}>In consultation</option><option value="completed" {% if visit.status=='completed' %}selected{% endif %}>Completed</option><option value="cancelled" {% if visit.status=='cancelled' %}selected{% endif %}>Cancelled</option></select><button class="btn btn-outline-primary">Update status</button></form></div>
-{% endif %}{% endblock %}
+<div class="card p-4 mt-3">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2"><h5 class="fw-bold mb-0">Consultation details</h5><span id="autosaveStatus" class="small text-success">Changes save automatically</span></div>
+  <form id="prescriptionForm" class="row g-3 mt-1">
+    <div class="col-12"><label class="form-label">Template</label><input class="form-control" name="template_name" value="{{visit.prescription.template_name if visit.prescription else 'Standard'}}"></div>
+    <div class="col-12"><label class="form-label">Symptoms</label><textarea class="form-control" name="symptoms" rows="3">{{visit.prescription.symptoms if visit.prescription else ''}}</textarea></div>
+    <div class="col-12"><label class="form-label">Medicines</label><textarea class="form-control" name="medicines_text" rows="4">{{visit.prescription.medicines_text if visit.prescription else ''}}</textarea></div>
+    <div class="col-12"><label class="form-label">Diagnosis</label><textarea class="form-control" name="diagnosis">{{visit.prescription.diagnosis if visit.prescription else ''}}</textarea></div>
+    <div class="col-12"><label class="form-label">Advice</label><textarea class="form-control" name="advice">{{visit.prescription.advice if visit.prescription else ''}}</textarea></div>
+    <div class="col-md-6"><label class="form-label">Follow-up</label><input class="form-control" name="follow_up" value="{{visit.prescription.follow_up if visit.prescription else ''}}"></div>
+  </form>
+</div>
+<script>
+(() => {
+  const form = document.getElementById('prescriptionForm');
+  const status = document.getElementById('autosaveStatus');
+  let timer = null, saving = false, pending = false;
+  const save = async () => {
+    if (saving) { pending = true; return; }
+    saving = true; status.textContent = 'Saving…'; status.className = 'small text-muted';
+    try {
+      const response = await fetch('/visits/{{visit.id}}/prescription/autosave', {method:'POST', body:new FormData(form)});
+      if (!response.ok) throw new Error('Save failed');
+      status.textContent = 'All details saved automatically'; status.className = 'small text-success';
+    } catch (e) { status.textContent = 'Auto-save failed. Please check your connection.'; status.className = 'small text-danger'; }
+    finally { saving = false; if (pending) { pending = false; save(); } }
+  };
+  form.querySelectorAll('input,textarea,select').forEach(el => {
+    el.addEventListener('input', () => { clearTimeout(timer); status.textContent = 'Changes pending…'; timer = setTimeout(save, 650); });
+    el.addEventListener('change', () => { clearTimeout(timer); save(); });
+    el.addEventListener('blur', () => { clearTimeout(timer); save(); }, true);
+  });
+  const flushSave = async () => { clearTimeout(timer); await save(); while (saving || pending) await new Promise(r => setTimeout(r, 100)); };
+  const share = document.getElementById('shareWhatsapp');
+  if (share) share.addEventListener('click', async () => {
+    const popup = window.open('about:blank', '_blank');
+    share.disabled = true;
+    await flushSave();
+    if (status.classList.contains('text-danger')) { if (popup) popup.close(); share.disabled = false; return; }
+    if (popup) popup.location.href = '/visits/{{visit.id}}/whatsapp';
+    window.location.href = '/dashboard';
+  });
+  const download = document.getElementById('downloadPdf');
+  if (download) download.addEventListener('click', async () => {
+    const popup = window.open('about:blank', '_blank');
+    await flushSave();
+    if (status.classList.contains('text-danger')) { if (popup) popup.close(); return; }
+    if (popup) popup.location.href = '/prescription/{{visit.id}}.pdf';
+    window.location.href = '/dashboard';
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}
