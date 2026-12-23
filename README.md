@@ -12,7 +12,10 @@ A small OPD management MVP with two one-time setup modes:
 - Daily token format `YYYYMMDDNNN` (serial resets daily)
 - Free-text symptoms and medicines
 - Prescription template selection and template list
-- Visit status updates for queue mode
+- Visit status updates for queue mode (Waiting / In Consultation / Completed / Cancelled)
+- Appointment booking by date and time, with arrival-to-queue conversion
+- Follow-up date tracking and due/overdue reminder list
+- WhatsApp click-to-chat follow-up reminder (manual send)
 - PDF prescription download
 - SQLite locally; PostgreSQL via `DATABASE_URL` on Render
 
@@ -60,3 +63,20 @@ Create your own usernames/passwords during initial setup. No hard-coded default 
 - Upload a PNG/JPG image (up to 5 MB), write the campaign message, preview it, and save a draft.
 - The page shows registered patient count and count with a mobile number. These are informational counts, not proof of marketing consent.
 - No bulk message is sent in this version. Meta WhatsApp Cloud API integration and opt-in controls are required before campaign delivery.
+
+
+## Appointment management
+- Open **Appointments** from the navigation to book a patient against a date and time.
+- Appointments can be cancelled before arrival.
+- Receptionist can mark a booked appointment as arrived; the app creates a daily OPD token and adds the patient to the waiting queue.
+- Appointments are linked to existing patient profiles. Register a new patient first if needed.
+
+## OPD queue
+- In Doctor + Receptionist mode, the receptionist dashboard lists today's queue in token order.
+- Use **Call next patient** to move the earliest waiting token to In Consultation.
+- Status can also be updated manually to Waiting, In Consultation, Completed or Cancelled.
+
+## Follow-up reminders
+- Enter both a follow-up note and a follow-up date while creating or editing a prescription.
+- **Follow-ups** lists overdue follow-ups and those due within the next 30 days.
+- WhatsApp opens a pre-filled reminder message. Staff must review and press Send; no scheduled or automatic reminders are sent by this MVP.

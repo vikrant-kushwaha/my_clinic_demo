@@ -17,7 +17,7 @@
   <h6>Medicines</h6><p style="white-space:pre-wrap">{{visit.prescription.medicines_text if visit.prescription else ''}}</p>
   <h6>Diagnosis</h6><p style="white-space:pre-wrap">{{visit.prescription.diagnosis if visit.prescription else ''}}</p>
   <h6>Advice</h6><p style="white-space:pre-wrap">{{visit.prescription.advice if visit.prescription else ''}}</p>
-  <h6>Follow-up</h6><p>{{visit.prescription.follow_up if visit.prescription else ''}}</p>
+  <h6>Follow-up</h6><p>{{visit.prescription.follow_up if visit.prescription else ''}}{% if visit.prescription and visit.prescription.follow_up_date %} · Due: {{visit.prescription.follow_up_date}}{% endif %}</p>
   <div class="small muted">Template: {{visit.prescription.template_name if visit.prescription else 'Standard'}}</div>
   <div class="small text-success mt-2">WhatsApp setting: {{ "Full prescription" if clinic.whatsapp_mode in ['prescription','full_prescription','full prescription'] else "Token only" }}.</div>
 </div>
@@ -30,7 +30,8 @@
     <div class="col-12"><label class="form-label">Medicines</label><textarea class="form-control" name="medicines_text" rows="4">{{visit.prescription.medicines_text if visit.prescription else ''}}</textarea></div>
     <div class="col-12"><label class="form-label">Diagnosis</label><textarea class="form-control" name="diagnosis">{{visit.prescription.diagnosis if visit.prescription else ''}}</textarea></div>
     <div class="col-12"><label class="form-label">Advice</label><textarea class="form-control" name="advice">{{visit.prescription.advice if visit.prescription else ''}}</textarea></div>
-    <div class="col-md-6"><label class="form-label">Follow-up</label><input class="form-control" name="follow_up" value="{{visit.prescription.follow_up if visit.prescription else ''}}"></div>
+    <div class="col-md-6"><label class="form-label">Follow-up note</label><input class="form-control" name="follow_up" value="{{visit.prescription.follow_up if visit.prescription else ''}}"></div>
+    <div class="col-md-6"><label class="form-label">Follow-up date</label><input class="form-control" type="date" name="follow_up_date" min="{{today}}" value="{{visit.prescription.follow_up_date.isoformat() if visit.prescription and visit.prescription.follow_up_date else ''}}"></div>
   </form>
 </div>
 <script>
