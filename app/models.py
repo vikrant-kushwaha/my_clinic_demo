@@ -72,8 +72,7 @@ class Prescription(Base):
     diagnosis: Mapped[str] = mapped_column(Text, default="")
     advice: Mapped[str] = mapped_column(Text, default="")
     follow_up: Mapped[str] = mapped_column(String(120), default="")
-    follow_up_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
-    template_name: Mapped[str] = mapped_column(String(100), default="Standard")
+    follow_up_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     visit = relationship("Visit", back_populates="prescription")
 

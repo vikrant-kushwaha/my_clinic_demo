@@ -1,10 +1,9 @@
-{% extends "base.html" %}{% block content %}<div class="card p-4"><h3 class="fw-bold">Create visit</h3><p class="muted">{{patient.name}} · {{patient.patient_code}} · {{patient.mobile}}</p>
+{% extends "base.html" %}{% block content %}<div class="card p-4"><h3 class="fw-bold">Create new visit</h3><p class="muted">{{patient.name}} · {{patient.patient_code}} · {{patient.mobile}}</p>
 <form method="post" action="/visits/new/{{patient.id}}" class="row g-3">
-<div class="col-12"><label class="form-label">Prescription template</label><select class="form-select" name="template_name">{% for t in templates %}<option>{{t.name}}</option>{% endfor %}</select></div>
-<div class="col-12"><label class="form-label">Symptoms / complaints</label><textarea class="form-control" name="symptoms" placeholder="Doctor will write the patient's symptoms here..."></textarea></div>
-<div class="col-12"><label class="form-label">Medicines</label><textarea class="form-control" name="medicines_text" placeholder="Write complete medicine details: name, strength, dose, frequency, duration and instructions..."></textarea></div>
-<div class="col-12"><label class="form-label">Diagnosis</label><textarea class="form-control" name="diagnosis"></textarea></div>
-<div class="col-12"><label class="form-label">Advice</label><textarea class="form-control" name="advice"></textarea></div>
-<div class="col-md-6"><label class="form-label">Follow-up note</label><input class="form-control" name="follow_up" placeholder="e.g. Review after 5 days"></div>
-<div class="col-md-6"><label class="form-label">Follow-up date</label><input class="form-control" type="date" name="follow_up_date" min="{{today}}"></div>
-<div class="col-12"><button class="btn btn-primary">Save visit and prescription</button> <a class="btn btn-light" href="/patients/{{patient.id}}">Cancel</a></div></form></div>{% endblock %}
+<div class="col-12"><label class="form-label">Symptoms / complaints</label><textarea class="form-control" name="symptoms" rows="3" placeholder="Doctor will write the patient's symptoms here..."></textarea></div>
+<div class="col-12"><label class="form-label">Medicines</label><textarea class="form-control" name="medicines_text" rows="4" placeholder="Write medicine name, strength, dose, frequency, duration and instructions..."></textarea></div>
+<div class="col-md-6"><label class="form-label">Diagnosis</label><textarea class="form-control" name="diagnosis" rows="2"></textarea></div>
+<div class="col-md-6"><label class="form-label">Advice</label><textarea class="form-control" name="advice" rows="2"></textarea></div>
+<div class="col-md-6"><label class="form-label">Follow-up note</label><input class="form-control" name="follow_up" placeholder="e.g. Review / if symptoms continue"></div>
+<div class="col-md-6"><label class="form-label">Follow-up after (days)</label><input class="form-control" type="number" name="follow_up_days" min="0" step="1" placeholder="e.g. 7"></div>
+<div class="col-12"><button type="submit" class="btn btn-primary">Save Visit & Prescription</button> <a class="btn btn-light" href="/patients/{{patient.id}}">Cancel</a></div></form></div>{% endblock %}

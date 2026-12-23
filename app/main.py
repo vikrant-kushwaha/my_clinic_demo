@@ -42,15 +42,31 @@ def ensure_clinic_branding_columns():
 
 ensure_clinic_branding_columns()
 
-def ensure_followup_date_column():
+def ensure_followup_days_column():
     inspector = inspect(engine)
     if inspector.has_table("visit_prescriptions"):
         existing = {column["name"] for column in inspector.get_columns("visit_prescriptions")}
-        if "follow_up_date" not in existing:
+        if "follow_up_days" not in existing:
             with engine.begin() as connection:
-                connection.execute(text("ALTER TABLE visit_prescriptions ADD COLUMN follow_up_date DATE"))
+                connection.execute(text("ALTER TABLE visit_prescriptions ADD COLUMN follow_up_days INTEGER"))
+                # Preserve previously entered follow-up dates by converting them to day intervals.
+                if "follow_up_date" in existing:
+                    legacy_rows = connection.execute(text("""
+                        SELECT p.id, p.follow_up_date, v.visit_date
+                        FROM visit_prescriptions p JOIN visits v ON v.id = p.visit_id
+                        WHERE p.follow_up_date IS NOT NULL
+                    """)).fetchall()
+                    for row in legacy_rows:
+                        try:
+                            due = row.follow_up_date if isinstance(row.follow_up_date, date) else date.fromisoformat(str(row.follow_up_date)[:10])
+                            visit_day = row.visit_date if isinstance(row.visit_date, date) else date.fromisoformat(str(row.visit_date)[:10])
+                            days = max(0, (due - visit_day).days)
+                            connection.execute(text("UPDATE visit_prescriptions SET follow_up_days = :days WHERE id = :id"), {"days": days, "id": row.id})
+                        except (TypeError, ValueError):
+                            continue
 
-ensure_followup_date_column()
+ensure_followup_days_column()
+
 app = FastAPI(title="My Clinic")
 add_session_middleware(app)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -107,7 +123,6 @@ def setup(request: Request,
     doctor = User(clinic_id=clinic.id, username=username.strip(),
                   password_hash=hash_password(password), role="doctor")
     db.add(doctor)
-    db.add(PrescriptionTemplate(clinic_id=clinic.id, name="Standard", footer="Please take medicines as directed."))
     if mode == "doctor_reception":
         if receptionist_username == username or db.query(User).filter_by(username=receptionist_username).first():
             db.rollback()
@@ -242,11 +257,24 @@ def arrival_new(request: Request, patient_id: int, db: Session = Depends(get_db)
     db.commit()
     return RedirectResponse(f"/visits/{visit.id}", status_code=303)
 
+def parse_follow_up_days(raw_value: str | None) -> int | None:
+    value = (raw_value or "").strip()
+    if not value:
+        return None
+    try:
+        days = int(value)
+    except ValueError:
+        raise HTTPException(400, "Follow-up days must be a whole number.")
+    if days < 0:
+        raise HTTPException(400, "Follow-up days cannot be negative.")
+    return days
+
+
 @app.post("/visits/{visit_id}/prescription/autosave")
 def prescription_autosave(request: Request, visit_id: int,
                           symptoms: str = Form(""), medicines_text: str = Form(""),
                           diagnosis: str = Form(""), advice: str = Form(""),
-                          follow_up: str = Form(""), follow_up_date: str = Form(""), template_name: str = Form("Standard"),
+                          follow_up: str = Form(""), follow_up_days: str = Form(""),
                           db: Session = Depends(get_db)):
     user = require_user(request, db)
     if not user:
@@ -265,11 +293,7 @@ def prescription_autosave(request: Request, visit_id: int,
     rx.diagnosis = diagnosis
     rx.advice = advice
     rx.follow_up = follow_up
-    try:
-        rx.follow_up_date = date.fromisoformat(follow_up_date) if follow_up_date else None
-    except ValueError:
-        raise HTTPException(400, "Invalid follow-up date.")
-    rx.template_name = template_name or "Standard"
+    rx.follow_up_days = parse_follow_up_days(follow_up_days)
     db.commit()
     return {"saved": True, "message": "Prescription auto-saved"}
 
@@ -278,7 +302,7 @@ def prescription_autosave(request: Request, visit_id: int,
 def prescription_update(request: Request, visit_id: int,
                         symptoms: str = Form(""), medicines_text: str = Form(""),
                         diagnosis: str = Form(""), advice: str = Form(""),
-                        follow_up: str = Form(""), follow_up_date: str = Form(""), template_name: str = Form("Standard"),
+                        follow_up: str = Form(""), follow_up_days: str = Form(""),
                         db: Session = Depends(get_db)):
     user = require_user(request, db)
     if not user: return RedirectResponse("/login", status_code=303)
@@ -295,11 +319,7 @@ def prescription_update(request: Request, visit_id: int,
     rx.diagnosis = diagnosis
     rx.advice = advice
     rx.follow_up = follow_up
-    try:
-        rx.follow_up_date = date.fromisoformat(follow_up_date) if follow_up_date else None
-    except ValueError:
-        raise HTTPException(400, "Invalid follow-up date.")
-    rx.template_name = template_name
+    rx.follow_up_days = parse_follow_up_days(follow_up_days)
     visit.status = "completed"
     db.commit()
     return RedirectResponse(f"/visits/{visit.id}", status_code=303)
@@ -311,15 +331,13 @@ def visit_new(request: Request, patient_id: int, db: Session = Depends(get_db)):
     patient = db.query(Patient).filter_by(id=patient_id, clinic_id=user.clinic_id).first()
     if not patient: raise HTTPException(404, "Patient not found")
     clinic = db.get(Clinic, user.clinic_id)
-    templates_list = db.query(PrescriptionTemplate).filter_by(clinic_id=clinic.id).all()
-    return page(request, "visit_form.html", user=user, patient=patient, clinic=clinic,
-                templates=templates_list, error=None)
+    return page(request, "visit_form.html", user=user, patient=patient, clinic=clinic, error=None)
 
 @app.post("/visits/new/{patient_id}")
 def visit_create(request: Request, patient_id: int, symptoms: str = Form(""),
                  medicines_text: str = Form(""), diagnosis: str = Form(""),
-                 advice: str = Form(""), follow_up: str = Form(""), follow_up_date: str = Form(""),
-                 template_name: str = Form("Standard"), db: Session = Depends(get_db)):
+                 advice: str = Form(""), follow_up: str = Form(""),
+                 follow_up_days: str = Form(""), db: Session = Depends(get_db)):
     user = require_user(request, db)
     if not user: return RedirectResponse("/login", status_code=303)
     patient = db.query(Patient).filter_by(id=patient_id, clinic_id=user.clinic_id).first()
@@ -332,7 +350,7 @@ def visit_create(request: Request, patient_id: int, symptoms: str = Form(""),
         db.add(visit); db.flush()
         rx = Prescription(visit_id=visit.id, symptoms=symptoms, medicines_text=medicines_text,
                           diagnosis=diagnosis, advice=advice, follow_up=follow_up,
-                          template_name=template_name)
+                          follow_up_days=parse_follow_up_days(follow_up_days))
         db.add(rx); db.commit()
     except Exception:
         db.rollback()
@@ -360,7 +378,7 @@ def update_status(request: Request, visit_id: int, status: str = Form(...), db: 
     return RedirectResponse("/dashboard", status_code=303)
 
 @app.get("/appointments", response_class=HTMLResponse)
-def appointments_page(request: Request, day: str = "", db: Session = Depends(get_db)):
+def appointments_page(request: Request, day: str = "", patient_id: int | None = None, db: Session = Depends(get_db)):
     user = require_user(request, db)
     if not user: return RedirectResponse("/login", status_code=303)
     selected_day = date.fromisoformat(day) if day else date.today()
@@ -369,8 +387,9 @@ def appointments_page(request: Request, day: str = "", db: Session = Depends(get
         func.date(Appointment.scheduled_at) == selected_day.isoformat()
     ).order_by(Appointment.scheduled_at).all()
     patients = db.query(Patient).filter_by(clinic_id=user.clinic_id).order_by(Patient.name).all()
+    selected_patient = db.query(Patient).filter_by(id=patient_id, clinic_id=user.clinic_id).first() if patient_id else None
     return page(request, "appointments.html", user=user, rows=rows, patients=patients,
-                selected_day=selected_day, error=None)
+                selected_patient=selected_patient, selected_day=selected_day, error=None)
 
 @app.post("/appointments")
 def appointment_create(request: Request, patient_id: int = Form(...), scheduled_at: str = Form(...),
@@ -430,11 +449,15 @@ def followups_page(request: Request, db: Session = Depends(get_db)):
     user = require_user(request, db)
     if not user: return RedirectResponse("/login", status_code=303)
     today = date.today()
-    rows = db.query(Prescription).join(Visit).join(Patient).filter(
-        Visit.clinic_id == user.clinic_id,
-        Prescription.follow_up_date.is_not(None),
-        Prescription.follow_up_date <= today + timedelta(days=30)
-    ).order_by(Prescription.follow_up_date.asc()).all()
+    prescriptions = db.query(Prescription).join(Visit).options(
+        joinedload(Prescription.visit).joinedload(Visit.patient)
+    ).filter(Visit.clinic_id == user.clinic_id, Prescription.follow_up_days.is_not(None)).all()
+    rows = []
+    for rx in prescriptions:
+        due_date = rx.visit.visit_date + timedelta(days=rx.follow_up_days or 0)
+        if due_date <= today + timedelta(days=30):
+            rows.append({"rx": rx, "visit": rx.visit, "due_date": due_date})
+    rows.sort(key=lambda row: row["due_date"])
     return page(request, "followups.html", user=user, rows=rows, today=today)
 
 @app.get("/follow-ups/{prescription_id}/whatsapp")
@@ -449,7 +472,8 @@ def followup_whatsapp(request: Request, prescription_id: int, db: Session = Depe
     phone = whatsapp_number(visit.patient.mobile)
     if len(phone) < 10: raise HTTPException(400, "Patient mobile number is missing or invalid.")
     clinic = db.get(Clinic, user.clinic_id)
-    message = f"Hello {visit.patient.name}, this is a reminder from {clinic.clinic_name}. Your follow-up is due on {rx.follow_up_date.strftime('%d %B %Y')}. Please contact the clinic to schedule your visit. Care Today, Healthier Tomorrow."
+    due_date = visit.visit_date + timedelta(days=rx.follow_up_days or 0)
+    message = f"Hello {visit.patient.name}, this is a reminder from {clinic.clinic_name}. Your follow-up is due on {due_date.strftime('%d %B %Y')}. Please contact the clinic to schedule your visit. Care Today, Healthier Tomorrow."
     return RedirectResponse(f"https://wa.me/{phone}?text={quote(message)}", status_code=303)
 
 @app.post("/queue/call-next")
@@ -466,23 +490,6 @@ def queue_call_next(request: Request, db: Session = Depends(get_db)):
         next_visit.status = "in_consultation"
         db.commit()
     return RedirectResponse("/dashboard", status_code=303)
-
-@app.get("/templates", response_class=HTMLResponse)
-def templates_page(request: Request, db: Session = Depends(get_db)):
-    user = require_user(request, db)
-    if not user: return RedirectResponse("/login", status_code=303)
-    rows = db.query(PrescriptionTemplate).filter_by(clinic_id=user.clinic_id).all()
-    return page(request, "templates.html", user=user, rows=rows, error=None)
-
-@app.post("/templates")
-def add_template(request: Request, name: str = Form(...), footer: str = Form(""),
-                 db: Session = Depends(get_db)):
-    user = require_user(request, db)
-    if not user: return RedirectResponse("/login", status_code=303)
-    if user.role != "doctor": raise HTTPException(403)
-    db.add(PrescriptionTemplate(clinic_id=user.clinic_id, name=name.strip(), footer=footer.strip()))
-    db.commit()
-    return RedirectResponse("/templates", status_code=303)
 
 @app.get("/prescription/{visit_id}.pdf")
 def prescription_pdf(request: Request, visit_id: int, db: Session = Depends(get_db)):

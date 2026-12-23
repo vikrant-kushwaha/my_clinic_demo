@@ -3,11 +3,11 @@
 <div class="card p-4 mb-4"><h5 class="fw-bold">Book appointment</h5>
 {% if patients %}
 <form method="post" action="/appointments" class="row g-3">
-<div class="col-md-6"><label class="form-label">Patient</label><select class="form-select" name="patient_id" required><option value="">Select patient</option>{% for p in patients %}<option value="{{p.id}}">{{p.name}} · {{p.patient_code}} · {{p.mobile}}</option>{% endfor %}</select></div>
+<div class="col-md-6"><label class="form-label">Patient</label><select class="form-select" name="patient_id" required><option value="">Select patient</option>{% for p in patients %}<option value="{{p.id}}" {% if selected_patient and selected_patient.id == p.id %}selected{% endif %}>{{p.name}} · {{p.patient_code}} · {{p.mobile}}</option>{% endfor %}</select></div>
 <div class="col-md-6"><label class="form-label">Date and time</label><input class="form-control" type="datetime-local" name="scheduled_at" required></div>
 <div class="col-md-6"><label class="form-label">Reason (optional)</label><input class="form-control" name="reason" maxlength="250" placeholder="e.g. Follow-up consultation"></div>
 <div class="col-md-6"><label class="form-label">Notes (optional)</label><input class="form-control" name="notes" placeholder="Short internal note"></div>
-<div class="col-12"><button class="btn btn-primary">Book appointment</button><a class="btn btn-light" href="/patients/new">Register new patient</a></div>
+<div class="col-12"><button type="submit" class="btn btn-primary"><i class="bi bi-calendar-check"></i> Save Appointment</button><a class="btn btn-light" href="/patients/new">Register new patient</a></div>
 </form>
 {% else %}<p class="muted mb-0">Register a patient before booking an appointment.</p><a class="btn btn-primary mt-2" href="/patients/new">Register patient</a>{% endif %}
 </div>

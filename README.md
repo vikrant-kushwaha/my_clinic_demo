@@ -11,10 +11,10 @@ A small OPD management MVP with two one-time setup modes:
 - Separate visit history per patient
 - Daily token format `YYYYMMDDNNN` (serial resets daily)
 - Free-text symptoms and medicines
-- Prescription template selection and template list
+- Free-text prescription fields without a prescription-template selector
 - Visit status updates for queue mode (Waiting / In Consultation / Completed / Cancelled)
 - Appointment booking by date and time, with arrival-to-queue conversion
-- Follow-up date tracking and due/overdue reminder list
+- Follow-up interval in days; due date is calculated from the visit date
 - WhatsApp click-to-chat follow-up reminder (manual send)
 - PDF prescription download
 - SQLite locally; PostgreSQL via `DATABASE_URL` on Render
@@ -76,7 +76,11 @@ Create your own usernames/passwords during initial setup. No hard-coded default 
 - Use **Call next patient** to move the earliest waiting token to In Consultation.
 - Status can also be updated manually to Waiting, In Consultation, Completed or Cancelled.
 
-## Follow-up reminders
-- Enter both a follow-up note and a follow-up date while creating or editing a prescription.
+## Patient visit history and follow-up reminders
+- A patient has one permanent profile and can have any number of separate visits.
+- Every visit gets its own date, OPD token, symptoms, diagnosis, medicines, advice and follow-up details. Saving a second or later visit does not overwrite earlier prescriptions.
+- The patient profile shows all visits date-wise, newest first; open any visit to view its complete prescription.
+- Prescription template fields have been removed from the visit workflow.
+- Enter **Follow-up after (days)** (for example, 7). The due date is calculated as visit date + entered days. Existing follow-up dates are migrated to day intervals when the new column is added.
 - **Follow-ups** lists overdue follow-ups and those due within the next 30 days.
 - WhatsApp opens a pre-filled reminder message. Staff must review and press Send; no scheduled or automatic reminders are sent by this MVP.
