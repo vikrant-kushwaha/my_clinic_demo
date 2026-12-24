@@ -84,3 +84,18 @@ Create your own usernames/passwords during initial setup. No hard-coded default 
 - Enter **Follow-up after (days)** (for example, 7). The due date is calculated as visit date + entered days. Existing follow-up dates are migrated to day intervals when the new column is added.
 - **Follow-ups** lists overdue follow-ups and those due within the next 30 days.
 - WhatsApp opens a pre-filled reminder message. Staff must review and press Send; no scheduled or automatic reminders are sent by this MVP.
+
+## Public clinic website and online appointment requests
+- The public homepage (`/`) is part of the same FastAPI/Jinja2 application as the existing doctor and receptionist dashboards.
+- Public pages include clinic introduction, doctor profile, services, clinic timings, contact information, WhatsApp enquiry link, and appointment request form.
+- Doctor can update public homepage content from **Public Website** in the dashboard navigation.
+- Public appointment requests are saved as `pending`. Receptionist/authorized staff can approve or reject them from **Appointments**. Approved appointments use the existing arrival-to-OPD-token workflow.
+- Existing internal appointment booking, patient records, visit history, prescriptions, follow-ups, queue, and PDF features are retained.
+- No payment, billing, invoice, collection, or payment-status feature is included.
+- Public booking currently requests a preferred date and time; it does not promise an instant confirmed slot. Clinic staff must approve the request. Confirmed appointments at the same exact date/time are checked before approval.
+
+## Render free-tier limitations
+- The included `render.yaml` provisions a free web service and a free Render Postgres database for demo/testing.
+- Render free web services sleep after 15 minutes without traffic and can take around a minute to wake up.
+- A free Render Postgres database expires after 30 days. Export/upgrade before expiry if you need to retain demo data. Free web services also have ephemeral local filesystems.
+- This free setup is for demonstration only, not real patient records or production clinic operations. Use durable paid database/storage, backups, and a security/privacy review before real use.

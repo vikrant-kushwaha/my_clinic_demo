@@ -16,6 +16,14 @@ class Clinic(Base):
     logo_mime_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
     signature_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     signature_mime_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    about_text: Mapped[str] = mapped_column(Text, default="")
+    hero_title: Mapped[str] = mapped_column(String(200), default="Your Health, Our Priority")
+    hero_subtitle: Mapped[str] = mapped_column(Text, default="Personalized care for you and your family.")
+    doctor_qualification: Mapped[str] = mapped_column(String(250), default="")
+    doctor_specialization: Mapped[str] = mapped_column(String(200), default="")
+    doctor_experience: Mapped[str] = mapped_column(String(80), default="")
+    services_text: Mapped[str] = mapped_column(Text, default="Consultation\nGeneral Healthcare")
+    timings_text: Mapped[str] = mapped_column(Text, default="Monday - Saturday: 10:00 AM - 6:00 PM")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 class User(Base):

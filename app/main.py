@@ -42,6 +42,29 @@ def ensure_clinic_branding_columns():
 
 ensure_clinic_branding_columns()
 
+# Add public website content fields safely to existing clinic databases.
+def ensure_public_website_columns():
+    inspector = inspect(engine)
+    if not inspector.has_table("clinics"):
+        return
+    existing = {column["name"] for column in inspector.get_columns("clinics")}
+    additions = {
+        "about_text": "TEXT DEFAULT ''",
+        "hero_title": "VARCHAR(200) DEFAULT 'Your Health, Our Priority'",
+        "hero_subtitle": "TEXT DEFAULT 'Personalized care for you and your family.'",
+        "doctor_qualification": "VARCHAR(250) DEFAULT ''",
+        "doctor_specialization": "VARCHAR(200) DEFAULT ''",
+        "doctor_experience": "VARCHAR(80) DEFAULT ''",
+        "services_text": "TEXT DEFAULT 'Consultation\nGeneral Healthcare'",
+        "timings_text": "TEXT DEFAULT 'Monday - Saturday: 10:00 AM - 6:00 PM'",
+    }
+    with engine.begin() as connection:
+        for name, column_type in additions.items():
+            if name not in existing:
+                connection.execute(text(f"ALTER TABLE clinics ADD COLUMN {name} {column_type}"))
+
+ensure_public_website_columns()
+
 def ensure_followup_days_column():
     inspector = inspect(engine)
     if inspector.has_table("visit_prescriptions"):
@@ -89,10 +112,59 @@ def page(request, name, **kwargs):
 
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request, db: Session = Depends(get_db)):
-    if not db.query(Clinic).first():
+    clinic = db.query(Clinic).first()
+    if not clinic:
         return RedirectResponse("/setup", status_code=303)
-    user = require_user(request, db)
-    return RedirectResponse("/dashboard" if user else "/login", status_code=303)
+    services = [line.strip() for line in (clinic.services_text or "").splitlines() if line.strip()]
+    return page(request, "public_home.html", clinic=clinic, services=services)
+
+@app.get("/book-appointment", response_class=HTMLResponse)
+def public_booking_page(request: Request, db: Session = Depends(get_db)):
+    clinic = db.query(Clinic).first()
+    if not clinic:
+        return RedirectResponse("/setup", status_code=303)
+    return page(request, "public_booking.html", clinic=clinic, error=None)
+
+@app.post("/book-appointment")
+def public_booking_submit(request: Request, patient_name: str = Form(...), mobile: str = Form(...),
+                          appointment_date: str = Form(...), appointment_time: str = Form(...),
+                          reason: str = Form(""), db: Session = Depends(get_db)):
+    clinic = db.query(Clinic).first()
+    if not clinic:
+        raise HTTPException(404, "Clinic is not configured")
+    name = patient_name.strip()
+    phone = re.sub(r"[^0-9+]", "", mobile.strip())
+    if len(re.sub(r"\D", "", phone)) < 10 or len(name) < 2:
+        return page(request, "public_booking.html", clinic=clinic, error="Please enter a valid patient name and mobile number.")
+    try:
+        day = date.fromisoformat(appointment_date)
+        clock = datetime.strptime(appointment_time, "%H:%M").time()
+        scheduled = datetime.combine(day, clock)
+    except ValueError:
+        return page(request, "public_booking.html", clinic=clinic, error="Please select a valid appointment date and time.")
+    if scheduled < datetime.now() + timedelta(minutes=5):
+        return page(request, "public_booking.html", clinic=clinic, error="Please choose a future appointment time.")
+    # Public requests are held as pending until clinic staff approves them.
+    patient = db.query(Patient).filter_by(clinic_id=clinic.id, mobile=phone).first()
+    if patient is None:
+        count = db.query(Patient).filter_by(clinic_id=clinic.id).count() + 1
+        patient = Patient(clinic_id=clinic.id, patient_code=f"P{count:05d}", name=name, mobile=phone)
+        db.add(patient); db.flush()
+    doctor = db.query(User).filter_by(clinic_id=clinic.id, role="doctor", active=True).first()
+    if not doctor:
+        raise HTTPException(503, "Clinic booking is temporarily unavailable.")
+    # Prevent duplicate active requests for the same patient and time.
+    duplicate = db.query(Appointment).filter(Appointment.clinic_id == clinic.id,
+        Appointment.patient_id == patient.id, Appointment.scheduled_at == scheduled,
+        Appointment.status.in_(["pending", "booked"])).first()
+    if duplicate:
+        return page(request, "public_booking_success.html", clinic=clinic, appointment=duplicate,
+                    already_requested=True)
+    appointment = Appointment(clinic_id=clinic.id, patient_id=patient.id, scheduled_at=scheduled,
+        reason=reason.strip()[:250], notes="Public website booking request", status="pending", created_by=doctor.id)
+    db.add(appointment); db.commit(); db.refresh(appointment)
+    return page(request, "public_booking_success.html", clinic=clinic, appointment=appointment,
+                already_requested=False)
 
 @app.get("/setup", response_class=HTMLResponse)
 def setup_page(request: Request, db: Session = Depends(get_db)):
@@ -387,8 +459,10 @@ def appointments_page(request: Request, day: str = "", patient_id: int | None = 
         func.date(Appointment.scheduled_at) == selected_day.isoformat()
     ).order_by(Appointment.scheduled_at).all()
     patients = db.query(Patient).filter_by(clinic_id=user.clinic_id).order_by(Patient.name).all()
+    pending_rows = db.query(Appointment).options(joinedload(Appointment.patient)).filter(
+        Appointment.clinic_id == user.clinic_id, Appointment.status == "pending").order_by(Appointment.scheduled_at).all()
     selected_patient = db.query(Patient).filter_by(id=patient_id, clinic_id=user.clinic_id).first() if patient_id else None
-    return page(request, "appointments.html", user=user, rows=rows, patients=patients,
+    return page(request, "appointments.html", user=user, rows=rows, pending_rows=pending_rows, patients=patients,
                 selected_patient=selected_patient, selected_day=selected_day, error=None)
 
 @app.post("/appointments")
@@ -408,6 +482,35 @@ def appointment_create(request: Request, patient_id: int = Form(...), scheduled_
                        reason=reason.strip(), notes=notes.strip(), created_by=user.id))
     db.commit()
     return RedirectResponse(f"/appointments?day={scheduled.date().isoformat()}", status_code=303)
+
+@app.post("/appointments/{appointment_id}/approve")
+def appointment_approve(request: Request, appointment_id: int, db: Session = Depends(get_db)):
+    user = require_user(request, db)
+    if not user: return RedirectResponse("/login", status_code=303)
+    appointment = db.query(Appointment).filter_by(id=appointment_id, clinic_id=user.clinic_id).first()
+    if not appointment: raise HTTPException(404, "Appointment not found")
+    if appointment.status != "pending":
+        raise HTTPException(400, "Only pending requests can be approved.")
+    conflict = db.query(Appointment).filter(Appointment.clinic_id == user.clinic_id,
+        Appointment.scheduled_at == appointment.scheduled_at, Appointment.status == "booked",
+        Appointment.id != appointment.id).first()
+    if conflict:
+        raise HTTPException(409, "This time already has a confirmed appointment. Reschedule the request first.")
+    appointment.status = "booked"
+    db.commit()
+    return RedirectResponse(f"/appointments?day={appointment.scheduled_at.date().isoformat()}", status_code=303)
+
+@app.post("/appointments/{appointment_id}/reject")
+def appointment_reject(request: Request, appointment_id: int, db: Session = Depends(get_db)):
+    user = require_user(request, db)
+    if not user: return RedirectResponse("/login", status_code=303)
+    appointment = db.query(Appointment).filter_by(id=appointment_id, clinic_id=user.clinic_id).first()
+    if not appointment: raise HTTPException(404, "Appointment not found")
+    if appointment.status != "pending":
+        raise HTTPException(400, "Only pending requests can be rejected.")
+    appointment.status = "rejected"
+    db.commit()
+    return RedirectResponse(f"/appointments?day={appointment.scheduled_at.date().isoformat()}", status_code=303)
 
 @app.post("/appointments/{appointment_id}/status")
 def appointment_status(request: Request, appointment_id: int, status: str = Form(...),
@@ -698,6 +801,35 @@ def campaign_image(request: Request, campaign_id: int, db: Session = Depends(get
     campaign = db.query(WhatsAppCampaign).filter_by(id=campaign_id, clinic_id=user.clinic_id).first()
     if not campaign or not campaign.image_data: raise HTTPException(404, "Campaign image not found")
     return StreamingResponse(BytesIO(campaign.image_data), media_type=campaign.image_mime_type or "image/jpeg")
+
+@app.get("/website-settings", response_class=HTMLResponse)
+def website_settings_page(request: Request, db: Session = Depends(get_db)):
+    user = require_user(request, db)
+    if not user: return RedirectResponse("/login", status_code=303)
+    if user.role != "doctor": raise HTTPException(403)
+    clinic = db.get(Clinic, user.clinic_id)
+    return page(request, "website_settings.html", user=user, clinic=clinic, saved=False)
+
+@app.post("/website-settings")
+def website_settings_save(request: Request, hero_title: str = Form(...), hero_subtitle: str = Form(""),
+                          about_text: str = Form(""), doctor_qualification: str = Form(""),
+                          doctor_specialization: str = Form(""), doctor_experience: str = Form(""),
+                          services_text: str = Form(""), timings_text: str = Form(""),
+                          db: Session = Depends(get_db)):
+    user = require_user(request, db)
+    if not user: return RedirectResponse("/login", status_code=303)
+    if user.role != "doctor": raise HTTPException(403)
+    clinic = db.get(Clinic, user.clinic_id)
+    clinic.hero_title = hero_title.strip()[:200]
+    clinic.hero_subtitle = hero_subtitle.strip()
+    clinic.about_text = about_text.strip()
+    clinic.doctor_qualification = doctor_qualification.strip()[:250]
+    clinic.doctor_specialization = doctor_specialization.strip()[:200]
+    clinic.doctor_experience = doctor_experience.strip()[:80]
+    clinic.services_text = services_text.strip()
+    clinic.timings_text = timings_text.strip()
+    db.commit()
+    return RedirectResponse("/website-settings?saved=1", status_code=303)
 
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, db: Session = Depends(get_db)):
